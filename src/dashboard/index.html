@@ -58,10 +58,24 @@
 
       <div class="panel" id="extras" hidden>
         <table id="x-basics"></table>
-        <h2>Plugins</h2>
-        <ul id="x-plugins" class="list"></ul>
-        <h2>Skills</h2>
-        <ul id="x-skills" class="list"></ul>
+        <h2>Switches apply to</h2>
+        <div class="seg" id="scopes" role="group" aria-label="Switches apply to">
+          <button data-scope="project">This project</button>
+          <button data-scope="global">Global</button>
+        </div>
+        <p class="muted" id="x-note" role="status"></p>
+        <div class="listhead">
+          <h2>Plugins</h2>
+          <button data-kind="plugin" data-on="true" aria-label="All plugins on">All on</button>
+          <button data-kind="plugin" data-on="false" aria-label="All plugins off">All off</button>
+        </div>
+        <ul id="x-plugins" class="list switches"></ul>
+        <div class="listhead">
+          <h2>Skills</h2>
+          <button data-kind="skill" data-on="true" aria-label="All skills on">All on</button>
+          <button data-kind="skill" data-on="false" aria-label="All skills off">All off</button>
+        </div>
+        <ul id="x-skills" class="list switches"></ul>
         <h2>MCP servers</h2>
         <ul id="x-mcp" class="list"></ul>
       </div>

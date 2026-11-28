@@ -5,14 +5,17 @@ interface Config {
   model?: string;
   permissionMode?: string;
   hookEvents: string[];
-  plugins: { id: string; enabled: boolean; version?: string }[];
-  skills: { name: string; source: string }[];
+  plugins: { id: string; enabled: boolean; global: boolean; version?: string }[];
+  skills: { name: string; key: string; source: string; enabled: boolean; global: boolean }[];
   mcpServers: { name: string; source: string; transport?: string }[];
 }
-interface Sess { id: string; state: string; cwd: string; startedAt: number; usage: Usage | null; cost: Cost | null; contextWindow: number; config: Config }
+interface Sess { id: string; state: string; cwd: string; startedAt: number; usage: Usage | null; cost: Cost | null; contextWindow: number; config: Config; projectDir: string | null }
 interface Row { name: string; tokens: number; cost: Cost }
 interface Period { tokens: number; counts: Counts; cost: Cost; models: Row[]; projects: Row[] }
 type PeriodKey = 'today' | 'week' | 'all';
+type Scope = 'project' | 'global';
+type Kind = 'plugin' | 'skill';
+interface Item { key: string; text: string; src?: string; enabled: boolean; global: boolean }
 interface Data { now: number; sessions: Sess[]; rollup: Record<PeriodKey, Period>; scanning: boolean }
 
 declare const dash: {
@@ -21,6 +24,7 @@ declare const dash: {
   onSelect(cb: (id: string) => void): void;
   fit(height: number): void;
   close(): void;
+  toggle(request: { session: string; kind: Kind; scope: Scope; names: string[]; on: boolean }): Promise<string | null>;
 };
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -29,6 +33,8 @@ const params = new URLSearchParams(location.search);
 let selected = params.get('select') ?? '';
 let tab = 'overview';
 let period: PeriodKey = 'today';
+let scope: Scope = 'project';
+let saveError = '';
 
 // Where the tail points (px from the window's left edge); -1 means no tail (opened from the tray).
 const tailX = Number(params.get('tail') ?? -1);
@@ -82,19 +88,56 @@ function fillRows(table: HTMLElement, rows: Row[]) {
   }
 }
 
-function fillList(ul: HTMLElement, items: { text: string; on?: boolean; src?: string }[], emptyText: string) {
+function fillList(ul: HTMLElement, items: { text: string; src?: string }[], emptyText: string) {
   ul.replaceChildren();
   if (!items.length) ul.append(el('li', emptyText, 'none'));
   for (const it of items) {
     const li = el('li');
-    if (it.on === false) li.className = 'off';
-    if (it.on !== undefined) li.append(el('i', undefined, 'dot'));
     const n = el('span', it.text, 'n');
     n.title = it.text;
     li.append(n);
     if (it.src) li.append(el('span', it.src, 'src'));
     ul.append(li);
   }
+}
+
+const pluginItems = (c: Config): Item[] => c.plugins.map((x) => ({ ...x, key: x.id, text: x.id, src: x.version }));
+const skillItems = (c: Config): Item[] => c.skills.map((x) => ({ ...x, text: x.name, src: x.source }));
+
+function fillSwitches(ul: HTMLElement, kind: Kind, items: Item[], locked: boolean, emptyText: string) {
+  // Rebuild only on change, so the periodic refresh does not steal keyboard focus or scroll.
+  const signature = JSON.stringify([selected, scope, locked, items]);
+  if (ul.dataset.signature === signature) return;
+  ul.dataset.signature = signature;
+  const top = ul.scrollTop;
+  const focused = ul.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
+  ul.replaceChildren();
+  if (!items.length) ul.append(el('li', emptyText, 'none'));
+  for (const it of items) {
+    const on = scope === 'global' ? it.global : it.enabled;
+    const li = el('li');
+    const n = el('span', it.text, 'n');
+    n.title = it.text;
+    li.append(n);
+    if (it.enabled !== it.global) li.append(el('span', scope === 'global' ? (it.enabled ? 'on here' : 'off here') : 'project', 'mark'));
+    if (it.src) li.append(el('span', it.src, 'src'));
+    const b = el('button', undefined, 'switch') as HTMLButtonElement;
+    b.setAttribute('role', 'switch');
+    b.setAttribute('aria-checked', String(on));
+    b.setAttribute('aria-label', it.text);
+    b.dataset.key = it.key;
+    b.disabled = locked;
+    b.addEventListener('click', () => void save(kind, [it.key], !on));
+    li.append(b);
+    ul.append(li);
+    if (it.key === focused) b.focus();
+  }
+  ul.scrollTop = top;
+}
+
+async function save(kind: Kind, names: string[], on: boolean) {
+  saveError = (await dash.toggle({ session: selected, kind, scope, names, on })) ?? '';
+  render();
 }
 
 function renderOverview(s: Sess) {
@@ -145,16 +188,22 @@ function renderExtras(s: Sess) {
   row('Default model', c.model ?? 'not set');
   row('Permission mode', c.permissionMode ?? 'default');
   row('Hooks', c.hookEvents.length ? c.hookEvents.join(', ') : 'none');
-  fillList(
-    $('x-plugins'),
-    c.plugins.map((x) => ({ text: x.id, on: x.enabled, src: x.version })),
-    'None installed'
-  );
-  fillList(
-    $('x-skills'),
-    c.skills.map((x) => ({ text: x.name, src: x.source })),
-    'None found'
-  );
+  const locked = scope === 'project' && !s.projectDir;
+  for (const b of document.querySelectorAll<HTMLElement>('#scopes button')) {
+    b.classList.toggle('active', b.dataset.scope === scope);
+    b.setAttribute('aria-pressed', String(b.dataset.scope === scope));
+  }
+  for (const b of document.querySelectorAll<HTMLButtonElement>('.listhead button')) b.disabled = locked;
+  const note = $('x-note');
+  note.classList.toggle('error', !!saveError);
+  const text =
+    saveError ||
+    (locked
+      ? "Can't tell which folder this session started in. Switch to Global to make changes."
+      : 'If a change does not show up, run /reload-plugins or start a new session.');
+  if (note.textContent !== text) note.textContent = text; // a status region: announce changes only
+  fillSwitches($('x-plugins'), 'plugin', pluginItems(c), locked, 'None installed');
+  fillSwitches($('x-skills'), 'skill', skillItems(c), locked, 'None found');
   fillList(
     $('x-mcp'),
     c.mcpServers.map((x) => ({ text: x.name, src: x.source })),
@@ -192,8 +241,19 @@ $('periods').addEventListener('click', (e) => {
   const p = (e.target as HTMLElement).dataset.period as PeriodKey | undefined;
   if (p) { period = p; render(); }
 });
+$('scopes').addEventListener('click', (e) => {
+  const s = (e.target as HTMLElement).dataset.scope as Scope | undefined;
+  if (s) { scope = s; saveError = ''; render(); }
+});
+$('extras').addEventListener('click', (e) => {
+  const { kind, on } = (e.target as HTMLElement).dataset;
+  const s = data?.sessions.find((x) => x.id === selected);
+  if (!s || !kind) return;
+  const items = kind === 'plugin' ? pluginItems(s.config) : skillItems(s.config);
+  void save(kind as Kind, items.map((x) => x.key), on === 'true');
+});
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') dash.close(); });
-dash.onSelect((id) => { selected = id; render(); });
+dash.onSelect((id) => { selected = id; scope = 'project'; saveError = ''; render(); });
 dash.onUpdate((d) => { data = d; render(); });
 dash.get().then((d) => { data = d; render(); });
 setInterval(() => { if (data) { data.now = Date.now(); render(); } }, 30000); // keep uptime ticking

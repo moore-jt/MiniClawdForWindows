@@ -67,6 +67,7 @@ ipcMain.on('dashboard:leave', () => { hoveringClawd = false; watchPointer(); });
 ipcMain.handle('dashboard:get', () => dashboard?.snapshot());
 ipcMain.on('dashboard:fit', (_e, h: unknown) => typeof h === 'number' && dashboard?.fit(h));
 ipcMain.on('dashboard:close', () => dashboard?.close());
+ipcMain.handle('dashboard:toggle', (_e, request: unknown) => dashboard?.toggle(request));
 
 // Renderer asks for the current sessions once its listeners are attached.
 ipcMain.on('renderer:ready', (e) => e.sender.send('sessions:init', store.list()));

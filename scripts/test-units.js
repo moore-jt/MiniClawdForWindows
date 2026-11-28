@@ -133,6 +133,65 @@ test('readClaudeConfig reads settings, plugins, skills and MCP; tolerates junk; 
   }
 });
 
+test('writeToggle edits only the requested keys, per scope, and refuses broken files', () => {
+  const { readClaudeConfig, writeToggle } = require('../dist/claudeConfig');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'clawd-toggle-'));
+  const home = path.join(root, 'home');
+  const proj = path.join(root, 'proj');
+  const backups = path.join(root, 'backups');
+  const user = path.join(home, '.claude', 'settings.json');
+  const local = path.join(proj, '.claude', 'settings.local.json');
+  const w = (f, c) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c); };
+  const r = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+  const set = (kind, scope, names, on) => writeToggle({ kind, scope, names, on }, proj, backups, home);
+  try {
+    const original = JSON.stringify({ model: 'sonnet', enabledPlugins: { 'a@m': true }, skillOverrides: { quiet: 'off', brief: 'name-only' } });
+    w(user, original);
+    w(path.join(home, '.claude', 'skills', 'dir', 'SKILL.md'), '---\nname: other-name\n---\n');
+
+    // Project scope: creates the local file, leaves the global one alone.
+    set('plugin', 'project', ['a@m'], false);
+    set('skill', 'project', ['quiet', 'dir', 'brief'], true);
+    assert.deepEqual(r(local), { enabledPlugins: { 'a@m': false }, skillOverrides: { quiet: 'on' } });
+    assert.equal(fs.readFileSync(user, 'utf8'), original);
+    let c = readClaudeConfig(proj, home);
+    assert.deepEqual([c.plugins[0].enabled, c.plugins[0].global], [false, true]);
+    // Skills are matched by folder name, not frontmatter name.
+    set('skill', 'project', ['dir'], false);
+    c = readClaudeConfig(proj, home);
+    assert.deepEqual([c.skills[0].key, c.skills[0].enabled, c.skills[0].global], ['dir', false, true]);
+
+    // Back to the inherited values: the project entries disappear.
+    set('plugin', 'project', ['a@m'], true);
+    set('skill', 'project', ['dir'], true);
+    set('skill', 'project', ['quiet'], false);
+    assert.deepEqual(r(local), {});
+
+    // A shared project value is what the local file inherits.
+    w(path.join(proj, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'a@m': false } }));
+    set('plugin', 'project', ['a@m'], true);
+    assert.deepEqual(r(local).enabledPlugins, { 'a@m': true });
+
+    // Global scope: keeps other settings and partial skill states; backs up the original once.
+    set('skill', 'global', ['quiet', 'brief'], true);
+    set('plugin', 'global', ['a@m', 'unset@m'], false);
+    assert.deepEqual(r(user), { model: 'sonnet', enabledPlugins: { 'a@m': false, 'unset@m': false }, skillOverrides: { brief: 'name-only' } });
+    const saved = fs.readdirSync(backups).filter((f) => f.includes('home'));
+    assert.equal(saved.length, 1);
+    assert.equal(fs.readFileSync(path.join(backups, saved[0]), 'utf8'), original);
+
+    // Broken or odd files are left exactly as they were.
+    for (const bad of ['{ nope', '[]', '{"enabledPlugins":[]}']) {
+      w(user, bad);
+      assert.throws(() => set('plugin', 'global', ['a@m'], true));
+      assert.equal(fs.readFileSync(user, 'utf8'), bad);
+    }
+    assert.throws(() => writeToggle({ kind: 'plugin', scope: 'project', names: ['a@m'], on: true }, undefined, backups, home));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('pricing: matches by substring, unknown models are partial, bad file falls back', () => {
   const { loadPrices, costOf, costOfModels, DEFAULT_PRICES } = require('../dist/pricing');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clawd-price-'));

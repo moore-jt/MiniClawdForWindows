@@ -43,19 +43,31 @@ export function isPidAlive(pid: number): boolean {
   }
 }
 
-/** When Claude Code says a session started (ms epoch), from ~/.claude/sessions/<pid>.json, or null. */
-export function claudeStartedAt(sessionId: string): number | null {
+/** The parsed ~/.claude/sessions/<pid>.json for a session, or null. */
+function sessionFile(sessionId: string): { startedAt?: unknown; cwd?: unknown } | null {
   try {
     const dir = path.join(os.homedir(), '.claude', 'sessions');
     for (const f of fs.readdirSync(dir)) {
       if (!/^\d+\.json$/.test(f)) continue;
       try {
         const j = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
-        if (j.sessionId === sessionId && typeof j.startedAt === 'number' && j.startedAt > 0) return j.startedAt;
+        if (j.sessionId === sessionId) return j;
       } catch { /* unreadable or half-written file: skip */ }
     }
   } catch { /* no sessions dir */ }
   return null;
+}
+
+/** When Claude Code says a session started (ms epoch), or null. */
+export function claudeStartedAt(sessionId: string): number | null {
+  const at = sessionFile(sessionId)?.startedAt;
+  return typeof at === 'number' && at > 0 ? at : null;
+}
+
+/** The session's project folder (hook events report wherever Claude has since moved to), or null. */
+export function claudeProjectDir(sessionId: string): string | null {
+  const cwd = sessionFile(sessionId)?.cwd;
+  return typeof cwd === 'string' && path.isAbsolute(cwd) ? cwd : null;
 }
 
 /**

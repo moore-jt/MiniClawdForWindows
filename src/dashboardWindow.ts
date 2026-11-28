@@ -1,8 +1,8 @@
 import { BrowserWindow, screen } from 'electron';
 import * as path from 'path';
 import { Session, SessionStore } from './sessions';
-import { ClaudeConfig, readClaudeConfig } from './claudeConfig';
-import { claudeStartedAt, findTranscript } from './claudeSessions';
+import { ClaudeConfig, readClaudeConfig, Toggle, writeToggle } from './claudeConfig';
+import { claudeProjectDir, claudeStartedAt, findTranscript } from './claudeSessions';
 import { Cost, costOfModels, loadPrices, Price } from './pricing';
 import { Period, RollupScanner, Slice } from './rollup';
 import { addCounts, contextWindow, Counts, TranscriptReader, UsageTotals, zeroCounts } from './usage';
@@ -17,6 +17,8 @@ export interface DashboardSession {
   cost: Cost | null;
   contextWindow: number;
   config: ClaudeConfig;
+  /** Where project-scope switches write; null if unknown. */
+  projectDir: string | null;
 }
 
 export interface UsageRow {
@@ -78,7 +80,7 @@ export class Dashboard {
   private lookups = new Map<string, { at: number; transcript: string | null; startedAt: number | null }>();
 
   /** @param dataDir app data folder (cache and editable price table live here) */
-  constructor(private store: SessionStore, dataDir: string) {
+  constructor(private store: SessionStore, private dataDir: string) {
     this.prices = loadPrices(dataDir);
     this.scanner = new RollupScanner(path.join(dataDir, 'usage-cache.json'));
   }
@@ -194,6 +196,29 @@ export class Dashboard {
     return { today: one(r.today), week: one(r.week), all: one(r.all) };
   }
 
+  /** A switch in the bubble. The request is untrusted; returns an error message, or null. */
+  toggle(request: unknown): string | null {
+    const r = (request ?? {}) as Partial<Toggle> & { session?: unknown };
+    const s = this.store.list().find((x) => x.id === r.session);
+    if (!s) return 'That session has ended.';
+    const { kind, scope, names, on } = r;
+    if ((kind !== 'plugin' && kind !== 'skill') || (scope !== 'project' && scope !== 'global') || typeof on !== 'boolean' || !Array.isArray(names)) {
+      return 'Bad request.';
+    }
+    const projectDir = claudeProjectDir(s.id) ?? undefined;
+    const cfg = readClaudeConfig(projectDir ?? s.cwd);
+    const listed = new Set(kind === 'plugin' ? cfg.plugins.map((p) => p.id) : cfg.skills.map((k) => k.key));
+    if (!names.every((n) => listed.has(n))) return 'That item is no longer listed.';
+    try {
+      writeToggle({ kind, scope, names, on }, projectDir, path.join(this.dataDir, 'settings-backups'));
+    } catch (e) {
+      return (e as Error).message;
+    }
+    this.configs.clear();
+    this.notify();
+    return null;
+  }
+
   private configFor(cwd: string): ClaudeConfig {
     const hit = this.configs.get(cwd);
     if (hit && Date.now() - hit.at < CONFIG_TTL_MS) return hit.cfg;
@@ -256,6 +281,7 @@ export class Dashboard {
       if (!r || r.file !== transcript) this.readers.set(s.id, (r = new TranscriptReader(transcript)));
       usage = await r.update();
     }
+    const projectDir = claudeProjectDir(s.id);
     return {
       id: s.id,
       state: s.state,
@@ -264,7 +290,8 @@ export class Dashboard {
       usage,
       cost: usage ? costOfModels(this.prices, usage.byModel) : null,
       contextWindow: contextWindow(usage?.model ?? null),
-      config: this.configFor(s.cwd),
+      config: this.configFor(projectDir ?? s.cwd),
+      projectDir,
     };
   }
 

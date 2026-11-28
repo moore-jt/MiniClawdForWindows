@@ -18,7 +18,7 @@ Run five Claude Code sessions at once and you'll eventually forget which one is 
 | ✅ **Done** | Jumps three times, then goes sleepy-eyed with a green check. |
 | 👋 **Session ends** | Walks off to the right and fades out. Goodbye! |
 
-Every session gets its own color, and hovering a clawd opens its dashboard. **Click a clawd to bring its terminal window to the front** (if the window can't be found, the clawd shakes). In Windows Terminal this raises the window but can't pick the tab. Clicks anywhere else pass straight through to your apps.
+Every session gets its own color, and hovering a clawd opens its dashboard. Its **Extras** tab has on/off switches for your plugins and skills: **This project** (the default) writes the project's `.claude/settings.local.json`, **Global** writes `~/.claude/settings.json`. Existing files are backed up to the app's data folder. **Click a clawd to bring its terminal window to the front** (if the window can't be found, the clawd shakes). In Windows Terminal this raises the window but can't pick the tab. Clicks anywhere else pass straight through to your apps.
 
 When a session finishes or needs you, its terminal's taskbar button flashes until you switch to it, and the tray icon gets a dot (amber: needs you, green: done; hover for counts). Tick **Mute taskbar flash** in the tray menu to silence the flash. While a fullscreen app (game, F11 video, presentation) is up, the strip hides itself and comes back afterwards; the tray dot still shows what's waiting.
 
