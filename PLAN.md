@@ -2,7 +2,7 @@
 
 **Repository:** https://github.com/moore-jt/MiniClawdForWindows (public, open source)
 
-Completed work (milestones 1-5c, Tier 1) was cleared on 2026-11-16 after re-verification; see git history and README.md for what exists. In short: an Electron overlay strip above the taskbar, a localhost event bus (`127.0.0.1:47821`), Claude Code hooks plus installer, an NSIS Windows installer (v0.3.0), per-session animated clawds, hover-to-open dashboard, click-to-focus terminal, tray (Clear done / Launch at login / Claude Code hooks / Quit), stale-session GC, and Notification filtering.
+Completed work (milestones 1-5c, Tier 1) was cleared on 2026-11-16 after re-verification; see git history and README.md for what exists. In short: an Electron overlay strip above the taskbar, a localhost event bus (`127.0.0.1:47821`), Claude Code hooks plus installer, an NSIS Windows installer (v0.4.0), per-session animated clawds, hover-to-open dashboard, click-to-focus terminal, tray (Clear done / Launch at login / Claude Code hooks / Quit), stale-session GC, and Notification filtering.
 
 ## Open Work
 
@@ -23,7 +23,7 @@ Completed work (milestones 1-5c, Tier 1) was cleared on 2026-11-16 after re-veri
 ### Milestone 6b: Dashboard (hover a clawd)
 A bubble window (not the click-through strip) that opens when the pointer hovers a clawd and closes when it leaves both the clawd and the bubble (or on blur). Also reachable from the tray ("Dashboard...").
 
-**Data sources** (all read-only, local, nothing sent anywhere):
+**Data sources** (local, nothing sent anywhere; read-only except the Extras plugin and skill switches):
 - *Token usage and model:* every hook payload carries `transcript_path`. Store it on `Session` (new field, set from any event). The transcript is JSONL; each assistant line has `message.model` and `message.usage` (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`). Sum per session, tail-read incrementally (remember the byte offset) so large files are cheap. Dedupe by `message.id` (streamed messages repeat). Context-window fill = latest turn's input + cache tokens vs. the model's window.
 - *Rollups:* today / last 7 days / all time, by model and by project (`cwd`), scanned from `~/.claude/projects/**/*.jsonl` on a background timer, cached to userData so startup is instant.
 - *Skills, plugins, MCP, hooks:* `~/.claude/settings.json` (`enabledPlugins`, `hooks`, `permissions`, `model`, `env`), `~/.claude/plugins/installed_plugins.json`, `~/.claude/skills/*/SKILL.md` plus project `.claude/skills` and `.mcp.json` for the selected session's `cwd`. Show name, source (user / project / plugin) and enabled state.
